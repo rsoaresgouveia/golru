@@ -1,0 +1,94 @@
+package golru
+
+import "testing"
+
+func TestGetPut(t *testing.T) {
+	c := New[string, int](2)
+	c.Put("a", 1)
+	if v, ok := c.Get("a"); !ok || v != 1 {
+		t.Fatalf("Get(a) = (%d, %v), want (1, true)", v, ok)
+	}
+	if _, ok := c.Get("missing"); ok {
+		t.Fatalf("Get(missing) = ok, want miss")
+	}
+}
+
+func TestPutUpdatesExistingValue(t *testing.T) {
+	c := New[string, int](2)
+	c.Put("a", 1)
+	c.Put("a", 2)
+	if v, _ := c.Get("a"); v != 2 {
+		t.Fatalf("Get(a) = %d, want 2", v)
+	}
+	if c.Len() != 1 {
+		t.Fatalf("Len = %d, want 1", c.Len())
+	}
+}
+
+func TestEvictsLeastRecentlyUsed(t *testing.T) {
+	c := New[string, int](2)
+	c.Put("a", 1)
+	c.Put("b", 2)
+	// Touch "a" so "b" becomes the least-recently-used entry.
+	c.Get("a")
+	c.Put("c", 3) // over capacity: evicts "b"
+	if _, ok := c.Get("b"); ok {
+		t.Fatalf("expected b to be evicted")
+	}
+	if _, ok := c.Get("a"); !ok {
+		t.Fatalf("expected a to survive")
+	}
+	if _, ok := c.Get("c"); !ok {
+		t.Fatalf("expected c to be present")
+	}
+}
+
+func TestLen(t *testing.T) {
+	c := New[int, int](3)
+	if c.Len() != 0 {
+		t.Fatalf("Len = %d, want 0", c.Len())
+	}
+	c.Put(1, 1)
+	c.Put(2, 2)
+	if c.Len() != 2 {
+		t.Fatalf("Len = %d, want 2", c.Len())
+	}
+}
+
+func TestRemove(t *testing.T) {
+	c := New[string, int](2)
+	c.Put("a", 1)
+	if !c.Remove("a") {
+		t.Fatalf("Remove(a) = false, want true")
+	}
+	if c.Remove("a") {
+		t.Fatalf("Remove(a) a second time = true, want false")
+	}
+	if _, ok := c.Get("a"); ok {
+		t.Fatalf("a still present after Remove")
+	}
+}
+
+func TestPurge(t *testing.T) {
+	c := New[int, int](3)
+	c.Put(1, 1)
+	c.Put(2, 2)
+	c.Purge()
+	if c.Len() != 0 {
+		t.Fatalf("Len after Purge = %d, want 0", c.Len())
+	}
+	if _, ok := c.Get(1); ok {
+		t.Fatalf("entry survived Purge")
+	}
+}
+
+func TestZeroCapacityStoresNothing(t *testing.T) {
+	c := New[string, int](0)
+	c.Put("a", 1)
+	if c.Len() != 0 {
+		t.Fatalf("Len = %d, want 0 for a zero-capacity cache", c.Len())
+	}
+	if _, ok := c.Get("a"); ok {
+		t.Fatalf("zero-capacity cache returned a value")
+	}
+}
