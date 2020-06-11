@@ -1,6 +1,9 @@
 package golru
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func TestGetPut(t *testing.T) {
 	c := New[string, int](2)
@@ -90,5 +93,21 @@ func TestZeroCapacityStoresNothing(t *testing.T) {
 	}
 	if _, ok := c.Get("a"); ok {
 		t.Fatalf("zero-capacity cache returned a value")
+	}
+}
+
+// manualClock is a deterministic, movable time source for TTL tests.
+type manualClock struct{ now time.Time }
+
+func (m *manualClock) Now() time.Time         { return m.now }
+func (m *manualClock) Advance(d time.Duration) { m.now = m.now.Add(d) }
+
+func TestTTLValueLiveBeforeExpiry(t *testing.T) {
+	clk := &manualClock{now: time.Unix(0, 0)}
+	c := New[string, int](2, WithTTL(time.Minute), WithClock(clk.Now))
+	c.Put("a", 1)
+	clk.Advance(30 * time.Second)
+	if v, ok := c.Get("a"); !ok || v != 1 {
+		t.Fatalf("Get(a) before expiry = (%d, %v), want (1, true)", v, ok)
 	}
 }
