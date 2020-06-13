@@ -4,19 +4,23 @@ package golru
 import (
 	"container/list"
 	"sync"
+	"time"
 )
 
 // entry is the payload stored inside each list element.
 type entry[K comparable, V any] struct {
-	key   K
-	value V
+	key       K
+	value     V
+	expiresAt time.Time // zero value means the entry never expires
 }
 
-// Cache is a thread-safe, fixed-capacity LRU cache. The zero value is not
-// usable; construct a Cache with New.
+// Cache is a thread-safe, fixed-capacity LRU cache with optional per-entry TTL.
+// The zero value is not usable; construct a Cache with New.
 type Cache[K comparable, V any] struct {
 	mu       sync.Mutex
 	capacity int
+	ttl      time.Duration
+	clock    func() time.Time
 	ll       *list.List
 	items    map[K]*list.Element
 }
@@ -25,9 +29,15 @@ type Cache[K comparable, V any] struct {
 //
 // A capacity <= 0 creates a cache that stores nothing: Put is a no-op and every
 // Get misses. This keeps the constructor total — it never panics on bad input.
-func New[K comparable, V any](capacity int) *Cache[K, V] {
+func New[K comparable, V any](capacity int, opts ...Option) *Cache[K, V] {
+	cfg := config{clock: time.Now}
+	for _, opt := range opts {
+		opt(&cfg)
+	}
 	return &Cache[K, V]{
 		capacity: capacity,
+		ttl:      cfg.ttl,
+		clock:    cfg.clock,
 		ll:       list.New(),
 		items:    make(map[K]*list.Element),
 	}
@@ -47,19 +57,26 @@ func (c *Cache[K, V]) Get(key K) (V, bool) {
 }
 
 // Put inserts or updates the value for key and marks it most-recently-used.
-// Inserting a new key past capacity evicts the least-recently-used entry.
+// When a TTL is configured the entry's expiry is (re)set on every Put. Inserting
+// a new key past capacity evicts the least-recently-used entry.
 func (c *Cache[K, V]) Put(key K, value V) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.capacity <= 0 {
 		return
 	}
+	var expiresAt time.Time
+	if c.ttl > 0 {
+		expiresAt = c.clock().Add(c.ttl)
+	}
 	if el, ok := c.items[key]; ok {
-		el.Value.(*entry[K, V]).value = value
+		en := el.Value.(*entry[K, V])
+		en.value = value
+		en.expiresAt = expiresAt
 		c.ll.MoveToFront(el)
 		return
 	}
-	el := c.ll.PushFront(&entry[K, V]{key: key, value: value})
+	el := c.ll.PushFront(&entry[K, V]{key: key, value: value, expiresAt: expiresAt})
 	c.items[key] = el
 	if c.ll.Len() > c.capacity {
 		if oldest := c.ll.Back(); oldest != nil {
