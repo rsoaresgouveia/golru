@@ -111,3 +111,17 @@ func TestTTLValueLiveBeforeExpiry(t *testing.T) {
 		t.Fatalf("Get(a) before expiry = (%d, %v), want (1, true)", v, ok)
 	}
 }
+
+func TestTTLExpiresEntry(t *testing.T) {
+	// Regression: v0.1.0 returned expired entries because Get never checked TTL.
+	clk := &manualClock{now: time.Unix(0, 0)}
+	c := New[string, int](2, WithTTL(time.Minute), WithClock(clk.Now))
+	c.Put("a", 1)
+	clk.Advance(2 * time.Minute)
+	if _, ok := c.Get("a"); ok {
+		t.Fatalf("Get(a) after expiry = ok, want miss")
+	}
+	if c.Len() != 0 {
+		t.Fatalf("expired entry not evicted lazily: Len = %d, want 0", c.Len())
+	}
+}
