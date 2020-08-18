@@ -44,16 +44,25 @@ func New[K comparable, V any](capacity int, opts ...Option) *Cache[K, V] {
 }
 
 // Get returns the value stored for key and true, or the zero value and false if
-// the key is absent. A hit is promoted to most-recently-used.
+// the key is absent or its entry has expired. A live hit is promoted to
+// most-recently-used; an expired entry is dropped lazily.
 func (c *Cache[K, V]) Get(key K) (V, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if el, ok := c.items[key]; ok {
-		c.ll.MoveToFront(el)
-		return el.Value.(*entry[K, V]).value, true
+	el, ok := c.items[key]
+	if !ok {
+		var zero V
+		return zero, false
 	}
-	var zero V
-	return zero, false
+	en := el.Value.(*entry[K, V])
+	if c.expired(en) {
+		c.ll.Remove(el)
+		delete(c.items, en.key)
+		var zero V
+		return zero, false
+	}
+	c.ll.MoveToFront(el)
+	return en.value, true
 }
 
 // Put inserts or updates the value for key and marks it most-recently-used.
@@ -99,7 +108,8 @@ func (c *Cache[K, V]) Remove(key K) bool {
 	return true
 }
 
-// Len returns the number of entries currently stored.
+// Len returns the number of entries currently stored, including any that have
+// expired but not yet been evicted.
 func (c *Cache[K, V]) Len() int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -112,4 +122,9 @@ func (c *Cache[K, V]) Purge() {
 	defer c.mu.Unlock()
 	c.ll.Init()
 	c.items = make(map[K]*list.Element)
+}
+
+// expired reports whether en has a TTL that has elapsed. Callers must hold c.mu.
+func (c *Cache[K, V]) expired(en *entry[K, V]) bool {
+	return !en.expiresAt.IsZero() && !c.clock().Before(en.expiresAt)
 }
