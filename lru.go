@@ -56,8 +56,7 @@ func (c *Cache[K, V]) Get(key K) (V, bool) {
 	}
 	en := el.Value.(*entry[K, V])
 	if c.expired(en) {
-		c.ll.Remove(el)
-		delete(c.items, en.key)
+		c.removeElement(el)
 		var zero V
 		return zero, false
 	}
@@ -89,8 +88,7 @@ func (c *Cache[K, V]) Put(key K, value V) {
 	c.items[key] = el
 	if c.ll.Len() > c.capacity {
 		if oldest := c.ll.Back(); oldest != nil {
-			c.ll.Remove(oldest)
-			delete(c.items, oldest.Value.(*entry[K, V]).key)
+			c.removeElement(oldest)
 		}
 	}
 }
@@ -103,8 +101,7 @@ func (c *Cache[K, V]) Remove(key K) bool {
 	if !ok {
 		return false
 	}
-	c.ll.Remove(el)
-	delete(c.items, key)
+	c.removeElement(el)
 	return true
 }
 
@@ -127,4 +124,10 @@ func (c *Cache[K, V]) Purge() {
 // expired reports whether en has a TTL that has elapsed. Callers must hold c.mu.
 func (c *Cache[K, V]) expired(en *entry[K, V]) bool {
 	return !en.expiresAt.IsZero() && !c.clock().Before(en.expiresAt)
+}
+
+// removeElement detaches el from both the list and the index. Callers must hold c.mu.
+func (c *Cache[K, V]) removeElement(el *list.Element) {
+	c.ll.Remove(el)
+	delete(c.items, el.Value.(*entry[K, V]).key)
 }
