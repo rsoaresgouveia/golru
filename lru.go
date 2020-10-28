@@ -93,6 +93,17 @@ func (c *Cache[K, V]) Put(key K, value V) {
 	}
 }
 
+// Contains reports whether key is present and live, without changing recency.
+func (c *Cache[K, V]) Contains(key K) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	el, ok := c.items[key]
+	if !ok {
+		return false
+	}
+	return !c.expired(el.Value.(*entry[K, V]))
+}
+
 // Remove deletes key from the cache, reporting whether it was present.
 func (c *Cache[K, V]) Remove(key K) bool {
 	c.mu.Lock()
@@ -103,6 +114,21 @@ func (c *Cache[K, V]) Remove(key K) bool {
 	}
 	c.removeElement(el)
 	return true
+}
+
+// Keys returns the cache's keys ordered from most- to least-recently-used.
+// Expired entries are skipped but not evicted.
+func (c *Cache[K, V]) Keys() []K {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	keys := make([]K, 0, c.ll.Len())
+	for el := c.ll.Front(); el != nil; el = el.Next() {
+		en := el.Value.(*entry[K, V])
+		if !c.expired(en) {
+			keys = append(keys, en.key)
+		}
+	}
+	return keys
 }
 
 // Len returns the number of entries currently stored, including any that have

@@ -125,3 +125,32 @@ func TestTTLExpiresEntry(t *testing.T) {
 		t.Fatalf("expired entry not evicted lazily: Len = %d, want 0", c.Len())
 	}
 }
+
+func TestContains(t *testing.T) {
+	c := New[string, int](2)
+	c.Put("a", 1)
+	if !c.Contains("a") {
+		t.Fatalf("Contains(a) = false, want true")
+	}
+	if c.Contains("b") {
+		t.Fatalf("Contains(b) = true, want false")
+	}
+}
+
+func TestKeysMostRecentFirst(t *testing.T) {
+	c := New[string, int](3)
+	c.Put("a", 1)
+	c.Put("b", 2)
+	c.Put("c", 3)
+	c.Get("a") // promote "a" to the front
+	got := c.Keys()
+	want := []string{"a", "c", "b"}
+	if len(got) != len(want) {
+		t.Fatalf("Keys() = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("Keys() = %v, want %v", got, want)
+		}
+	}
+}
